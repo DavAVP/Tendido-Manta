@@ -16,6 +16,15 @@ Tablero móvil de pedidos y ofertas de agua y comida en Manta. Cada pedido abier
 
 5. Abre Expo Go compatible con el SDK 58 y escanea el QR en dos teléfonos conectados a la misma red que el equipo.
 
+## Publicar en la web
+
+Configura `EXPO_PUBLIC_SUPABASE_URL` y `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` en el entorno de compilación del hosting. Expo incluye esos valores en el bundle durante la compilación.
+
+- Instalación: `npm ci`
+- Compilación: `npm run build:web`
+- Carpeta de publicación: `dist`, que contiene `index.html` y los archivos de la app.
+- Desarrollo local en el navegador: `npm run web`.
+
 ## Demostración
 
 1. En el teléfono A, publica un pedido de agua en Parque de Tarqui.
