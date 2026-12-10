@@ -9,6 +9,9 @@ type ReportRow = {
   meeting_point: Report['meetingPoint'];
   status: Report['status'];
   created_at: string;
+  note: string | null;
+  latitude: number | null;
+  longitude: number | null;
 };
 
 export type Database = {
@@ -16,7 +19,8 @@ export type Database = {
     Tables: {
       reports: {
         Row: ReportRow;
-        Insert: Pick<ReportRow, 'type' | 'category' | 'meeting_point'>;
+        Insert: Pick<ReportRow, 'type' | 'category' | 'meeting_point'>
+          & { note?: string | null; latitude?: number | null; longitude?: number | null };
         Update: Pick<ReportRow, 'status'>;
         Relationships: [];
       };

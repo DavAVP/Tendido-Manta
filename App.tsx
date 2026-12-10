@@ -8,21 +8,24 @@ import { SetupScreen } from './src/presentation/screens/setup/SetupScreen';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim();
 const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
-const client = url?.startsWith('https://') && key?.startsWith('sb_publishable_')
-  && url !== 'https://tu-proyecto.supabase.co' && key !== 'sb_publishable_reemplazar'
-  ? createSupabaseClient(url, key)
-  : undefined;
+const client =
+  url?.startsWith('https://') &&
+  key?.startsWith('sb_publishable_') &&
+  url  !== 'https://tu-proyecto.supabase.co' &&
+  key  !== 'sb_publishable_reemplazar'
+    ? createSupabaseClient(url, key)
+    : undefined;
 
-const reports = client ? createSupabaseReports(client) : undefined;
-const session = client ? createSupabaseSession(client) : undefined;
+const repository = client ? createSupabaseReports(client) : undefined;
+const session    = client ? createSupabaseSession(client)  : undefined;
 
 export default function App() {
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.screen}>
-        <StatusBar barStyle="dark-content" />
-        {reports && session
-          ? <ReportsScreen repository={reports} session={session} />
+        <StatusBar barStyle="light-content" />
+        {repository && session && client
+          ? <ReportsScreen repository={repository} session={session} client={client} />
           : <SetupScreen />}
       </SafeAreaView>
     </SafeAreaProvider>
@@ -30,5 +33,5 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#F3F5EF' },
+  screen: { flex: 1, backgroundColor: '#1F3A2E' },
 });

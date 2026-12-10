@@ -1,81 +1,246 @@
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import type { ReportRepository } from '../../../application/types/reportRepository';
 import type { SessionService } from '../../../application/types/sessionService';
-import { findNearestOffer } from '../../../domain/services/findNearestOffer';
-import { Action } from './components/Action';
+import { meetingPoints } from '../../../domain/constants/reportCatalog';
+import type { Report } from '../../../domain/types/report';
+import type { TendidoClient } from '../../../infrastructure/types/supabase';
+import { C } from '../../lib/constants';
+import { useNetworkSync } from '../../hooks/useNetworkSync';
+import { BigActionButton } from './components/BigActionButton';
 import { ReportCard } from './components/ReportCard';
-import { ReportForm } from './components/ReportForm';
+import { ReportSheet } from './components/ReportSheet';
+import { TopBar } from './components/TopBar';
 import { useReportActions } from './hooks/useReportActions';
 import { useReports } from './hooks/useReports';
 import { styles } from './reports.styles';
+import type { FilterType } from './types/components';
 
-const connectionLabels = {
-  connecting: 'Conectando',
-  live: 'En vivo',
-  disconnected: 'Sin conexión en vivo',
-};
+function getCoords(report: Report) {
+  if (typeof report.latitude === 'number' && typeof report.longitude === 'number') {
+    return { latitude: report.latitude, longitude: report.longitude };
+  }
+  return meetingPoints[report.meetingPoint];
+}
 
-export function ReportsScreen({ repository, session }: {
+function haversineKm(aLat: number, aLng: number, bLat: number, bLng: number) {
+  const R   = 6371;
+  const dLat = ((bLat - aLat) * Math.PI) / 180;
+  const dLng = ((bLng - aLng) * Math.PI) / 180;
+  const a   = Math.sin(dLat / 2) ** 2
+    + Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180)
+    * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function ReportsScreen({ repository, session, client }: {
   repository: ReportRepository;
-  session: SessionService;
+  session:    SessionService;
+  client:     TendidoClient;
 }) {
+  const [selectedType, setSelectedType] = useState<'need' | 'offer'>('need');
+  const [filter, setFilter]             = useState<FilterType>('all');
+  const [actionBusyId, setActionBusyId] = useState<string>();
+
   const { reports, userId, connection, loading, error, reload } = useReports(repository, session);
-  const { draft, busy, feedback, startDraft, cancelDraft, setDraft, publish, resolve } =
-    useReportActions(repository, reload);
+  const {
+    draft, busy, gpsLoading, gpsMessage, feedback,
+    startDraft, cancelDraft, setDraft, publish, reportSafe, requestGps,
+    resolve, claim,
+  } = useReportActions(repository, reload);
+
+  const { isOnline, pendingCount, refreshPendingCount } = useNetworkSync(client);
+
+  // Reference point for distance: use own open report coords if available
+  const me = useMemo(() => {
+    const own = reports.find((r) => r.authorId === userId && r.status === 'open');
+    return own ? getCoords(own) : undefined;
+  }, [reports, userId]);
+
+  const filtered = useMemo(() => {
+    const src = reports.filter((r) => {
+      if (r.status === 'resolved') return false;
+      if (filter === 'all')        return true;
+      return r.type === filter;
+    });
+    if (!me) return src;
+    return [...src].sort((a, b) => {
+      const ca = getCoords(a);
+      const cb = getCoords(b);
+      return haversineKm(me.latitude, me.longitude, ca.latitude, ca.longitude)
+           - haversineKm(me.latitude, me.longitude, cb.latitude, cb.longitude);
+    });
+  }, [reports, filter, me]);
+
+  async function handleClaim(report: Report) {
+    setActionBusyId(report.id);
+    await claim(report);
+    setActionBusyId(undefined);
+  }
+
+  async function handleResolve(report: Report) {
+    setActionBusyId(report.id);
+    await resolve(report);
+    setActionBusyId(undefined);
+  }
+
+  const live = isOnline && connection === 'live';
 
   return (
-    <ScrollView
-      style={styles.background}
-      contentContainerStyle={styles.page}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}
-    >
-      <View style={styles.hero}>
-        <View style={styles.rowBetween}>
-          <Text style={styles.location}>MANTA, ECUADOR</Text>
-          <Text style={styles.connection}>{connectionLabels[connection]}</Text>
+    <View style={styles.background}>
+      <TopBar live={live} pending={pendingCount} />
+
+      <ScrollView
+        contentContainerStyle={styles.page}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl refreshing={loading} onRefresh={reload} tintColor={C.inkMid} />
+        }
+      >
+        {/* ── Pestañas de tipo ── */}
+        <View style={styles.typeTabs}>
+          <Pressable
+            onPress={() => setSelectedType('need')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: selectedType === 'need' }}
+            style={[styles.tabChip, selectedType === 'need' && styles.tabChipActiveNeed]}
+          >
+            <Text style={styles.tabChipText}>Necesito</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setSelectedType('offer')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: selectedType === 'offer' }}
+            style={[styles.tabChip, selectedType === 'offer' && styles.tabChipActiveOffer]}
+          >
+            <Text style={styles.tabChipText}>Puedo ofrecer</Text>
+          </Pressable>
         </View>
-        <Text accessibilityRole="header" style={styles.title}>Tendido</Text>
-        <Text style={styles.subtitle}>Encuentra y comparte suministros cerca de ti.</Text>
-      </View>
 
-      <View style={styles.actions}>
-        <Action label="Necesito" primary disabled={!userId || busy} onPress={() => startDraft('need')} />
-        <Action label="Puedo ofrecer" disabled={!userId || busy} onPress={() => startDraft('offer')} />
-      </View>
-
-      {draft && (
-        <ReportForm draft={draft} busy={busy}
-          onChange={setDraft} onCancel={cancelDraft} onPublish={publish} />
-      )}
-
-      {feedback && (
-        <Text accessibilityLiveRegion="polite" style={feedback.failed ? styles.error : styles.body}>
-          {feedback.message}
-        </Text>
-      )}
-
-      <View style={styles.rowBetween}>
-        <Text accessibilityRole="header" style={styles.heading}>Tablero comunitario</Text>
-        <Action label="Actualizar" disabled={loading} onPress={reload} />
-      </View>
-      {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-      {!loading && !error && reports.length === 0 && (
-        <View style={styles.card}>
-          <Text style={styles.body}>Todavía no hay reportes. Publica un pedido o una oferta para empezar.</Text>
+        {/* ── Botones de acción ── */}
+        <View style={styles.actionsRow}>
+          <BigActionButton
+            type={selectedType}
+            label={selectedType === 'need' ? 'Nuevo pedido' : 'Nueva oferta'}
+            disabled={!userId || busy}
+            onPress={() => startDraft(selectedType)}
+          />
+          <BigActionButton
+            type="safe"
+            label="Estoy bien"
+            disabled={!userId || busy || gpsLoading}
+            loading={gpsLoading}
+            onPress={reportSafe}
+          />
         </View>
-      )}
 
-      {reports.map((report) => (
-        <ReportCard
-          key={report.id}
-          report={report}
-          match={findNearestOffer(report, reports)}
-          canResolve={report.authorId === userId && report.status === 'open'}
-          busy={busy}
-          onResolve={() => resolve(report)}
-        />
-      ))}
-    </ScrollView>
+        {/* ── Banner de feedback ── */}
+        {feedback && (
+          <View
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.banner,
+              feedback.kind === 'success' && styles.bannerSuccess,
+              feedback.kind === 'offline' && styles.bannerOffline,
+              feedback.kind === 'error'   && styles.bannerError,
+            ]}
+          >
+            <Text style={styles.bannerText}>{feedback.message}</Text>
+          </View>
+        )}
+
+        {/* ── Tablero comunitario ── */}
+        <Text style={styles.sectionTitle}>Tablero comunitario</Text>
+
+        {/* Chips de filtro */}
+        <View style={styles.filterRow}>
+          {([
+            ['all',   'Todos']       ,
+            ['need',  'Necesidades'] ,
+            ['offer', 'Ofertas']     ,
+          ] as const).map(([value, label]) => (
+            <Pressable
+              key={value}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filter === value }}
+              onPress={() => setFilter(value)}
+              style={[styles.filterChip, filter === value && styles.filterChipActive]}
+            >
+              <Text style={[styles.filterText, filter === value && styles.filterTextActive]}>
+                {label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {/* Error con causa + Reintentar */}
+        {!!error && (
+          <View style={[styles.banner, styles.bannerError]}>
+            <Text style={styles.bannerText}>{error}</Text>
+            <Pressable style={[styles.retryButton, { marginTop: 8 }]} onPress={reload}>
+              <Text style={styles.retryText}>Reintentar</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* Estado vacío */}
+        {!loading && !error && filtered.length === 0 && (
+          <View style={styles.emptyWrap}>
+            <Text style={styles.emptyTitle}>Aún no hay reportes</Text>
+            <Text style={styles.emptyText}>
+              Publica el primero para activar la red comunitaria.
+            </Text>
+            <Pressable
+              style={styles.retryButton}
+              onPress={() => startDraft(selectedType)}
+              accessibilityRole="button"
+            >
+              <Text style={styles.retryText}>Publicar el primero</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* Tarjetas */}
+        {filtered.map((report) => {
+          const coords = getCoords(report);
+          const dist   = me
+            ? haversineKm(me.latitude, me.longitude, coords.latitude, coords.longitude)
+            : undefined;
+          return (
+            <ReportCard
+              key={report.id}
+              report={report}
+              distanceKm={dist}
+              isMine={report.authorId === userId}
+              busy={Boolean(actionBusyId)}
+              onHelp={() => handleClaim(report)}
+              onResolve={() => handleResolve(report)}
+            />
+          );
+        })}
+      </ScrollView>
+
+      {/* ── Sheet de creación (3 pasos) ── */}
+      <ReportSheet
+        visible={Boolean(draft)}
+        draft={draft ?? { type: selectedType, category: 'water', meetingPoint: 'tarqui' }}
+        busy={busy}
+        gpsLoading={gpsLoading}
+        gpsMessage={gpsMessage}
+        onChange={setDraft}
+        onCancel={cancelDraft}
+        onPublish={async () => {
+          publish();
+          await refreshPendingCount();
+        }}
+        onRequestGps={requestGps}
+      />
+    </View>
   );
 }

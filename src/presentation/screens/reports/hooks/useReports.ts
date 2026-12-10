@@ -35,7 +35,9 @@ export function useReports(repository: ReportRepository, session: SessionService
             setError(undefined);
           }
         } catch {
-          if (active) setError('No se pudo actualizar el tablero. Desliza hacia abajo para reintentar.');
+          if (active) {
+            setError('No se pudo cargar el tablero. Causa probable: sin sesión o sin conexión.');
+          }
         } finally {
           if (active) setLoading(false);
         }
@@ -43,20 +45,22 @@ export function useReports(repository: ReportRepository, session: SessionService
       inFlight = false;
     }
 
-    session.startSession().then((id) => {
-      if (!active) return;
-      setUserId(id);
-      refresh.current = refreshReports;
-      unsubscribe = repository.subscribe(refreshReports, (status) => {
-        if (active) setConnection(status);
+    session.startSession()
+      .then((id) => {
+        if (!active) return;
+        setUserId(id);
+        refresh.current = refreshReports;
+        unsubscribe = repository.subscribe(refreshReports, (status) => {
+          if (active) setConnection(status);
+        });
+        void refreshReports();
+      })
+      .catch(() => {
+        if (!active) return;
+        setConnection('disconnected');
+        setLoading(false);
+        setError('No se pudo iniciar sesión. Causa probable: acceso anónimo desactivado o sin conexión.');
       });
-      void refreshReports();
-    }).catch(() => {
-      if (!active) return;
-      setConnection('disconnected');
-      setLoading(false);
-      setError('No se pudo iniciar sesión. Revisa la conexión y el acceso anónimo en Supabase.');
-    });
 
     return () => {
       active = false;
