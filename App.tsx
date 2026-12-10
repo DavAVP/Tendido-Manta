@@ -1,0 +1,34 @@
+import { StatusBar, StyleSheet } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { createSupabaseClient } from './src/infrastructure/services/supabaseClient';
+import { createSupabaseReports } from './src/infrastructure/services/supabaseReports';
+import { createSupabaseSession } from './src/infrastructure/services/supabaseSession';
+import { ReportsScreen } from './src/presentation/screens/reports/ReportsScreen';
+import { SetupScreen } from './src/presentation/screens/setup/SetupScreen';
+
+const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim();
+const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
+const client = url?.startsWith('https://') && key?.startsWith('sb_publishable_')
+  && url !== 'https://tu-proyecto.supabase.co' && key !== 'sb_publishable_reemplazar'
+  ? createSupabaseClient(url, key)
+  : undefined;
+
+const reports = client ? createSupabaseReports(client) : undefined;
+const session = client ? createSupabaseSession(client) : undefined;
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.screen}>
+        <StatusBar barStyle="dark-content" />
+        {reports && session
+          ? <ReportsScreen repository={reports} session={session} />
+          : <SetupScreen />}
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: '#F3F5EF' },
+});
