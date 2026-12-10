@@ -25,6 +25,8 @@ Configura `EXPO_PUBLIC_SUPABASE_URL` y `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` en
 - Carpeta de publicación: `dist`, que contiene `index.html` y los archivos de la app.
 - Desarrollo local en el navegador: `npm run web`.
 
+En Vercel, importa este repositorio con su raíz como **Root Directory**. El archivo [vercel.json](vercel.json) selecciona **Other**, ejecuta el build web y publica `dist`. Después de agregar las variables de entorno para **Production** o **Preview**, genera un despliegue nuevo para incorporar esos valores.
+
 ## Demostración
 
 1. En el teléfono A, publica un pedido de agua en Parque de Tarqui.
